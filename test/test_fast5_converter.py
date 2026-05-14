@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 import os
+import shutil
 import h5py
 import numpy
 
@@ -30,6 +31,39 @@ class TestFast5Converter(TestFast5ApiHelper):
             if read_count > 0:
                 with h5py.File(os.path.join(self.save_path, file), 'r') as f5:
                     self.assertEqual(len(f5), read_count)
+
+    @patch('ont_fast5_api.conversion_tools.single_to_multi_fast5.get_progress_bar')
+    def test_single_to_multi_skips_multi_read_files(self, mock_pbar):
+        input_folder = os.path.join(self.save_path, "mixed_reads")
+        output_folder = os.path.join(self.save_path, "output")
+        single_read_folder = os.path.join(input_folder, "single_reads")
+        nested_folder = os.path.join(input_folder, "nested")
+        os.makedirs(single_read_folder)
+        os.makedirs(nested_folder)
+
+        single_read_filenames = [
+            "fe85b517-62ee-4a33-8767-41cab5d5ab39.fast5",
+            "fe8a3026-d1f4-46b3-8daa-e610f27acde1.fast5",
+        ]
+        for filename, destination in zip(single_read_filenames, [single_read_folder, nested_folder]):
+            shutil.copy(
+                os.path.join(test_data, "single_reads", filename),
+                os.path.join(destination, filename),
+            )
+        shutil.copy(
+            os.path.join(test_data, "multi_read", "batch_0.fast5"),
+            os.path.join(nested_folder, "batch_0.fast5"),
+        )
+
+        batch_convert_single_to_multi(input_folder, output_folder, filename_base="batch", batch_size=10,
+                                      threads=1, recursive=True, follow_symlinks=False, target_compression=None)
+
+        with h5py.File(os.path.join(output_folder, "batch_0.fast5"), 'r') as f5:
+            self.assertEqual(len(f5), len(single_read_filenames))
+
+        with open(os.path.join(output_folder, "filename_mapping.txt")) as output_table:
+            mapped_inputs = {line.split("\t")[0] for line in output_table}
+        self.assertEqual(mapped_inputs, set(single_read_filenames))
 
     def test_multi_to_single(self):
         input_file = os.path.join(test_data, "multi_read", "batch_0.fast5")

@@ -7,6 +7,7 @@ from ont_fast5_api import __version__
 from ont_fast5_api.compression_settings import COMPRESSION_MAP
 from ont_fast5_api.conversion_tools.conversion_utils import get_fast5_file_list, batcher, get_progress_bar
 from ont_fast5_api.fast5_file import Fast5File, Fast5FileTypeError
+from ont_fast5_api.fast5_interface import is_multi_read
 from ont_fast5_api.multi_fast5 import MultiFast5File
 
 logging.basicConfig(level=logging.INFO)
@@ -17,7 +18,7 @@ exc_info = False
 def batch_convert_single_to_multi(input_path, output_folder, filename_base, batch_size,
                                   threads, recursive, follow_symlinks, target_compression):
     pool = Pool(threads)
-    file_list = get_fast5_file_list(input_path, recursive, follow_symlinks)
+    file_list = _filter_single_read_candidates(get_fast5_file_list(input_path, recursive, follow_symlinks))
     pbar = get_progress_bar(int((len(file_list) + batch_size - 1) / batch_size))
 
     def update(result):
@@ -38,6 +39,31 @@ def batch_convert_single_to_multi(input_path, output_folder, filename_base, batc
     pool.close()
     pool.join()
     pbar.finish()
+
+
+def _filter_single_read_candidates(file_list):
+    single_read_files = []
+    multi_read_count = 0
+    for filename in file_list:
+        if _is_single_read_candidate(filename):
+            single_read_files.append(filename)
+        else:
+            multi_read_count += 1
+
+    if multi_read_count:
+        logger.info("Skipping {} MultiRead file(s) for single_to_multi".format(multi_read_count))
+
+    return single_read_files
+
+
+def _is_single_read_candidate(filename):
+    try:
+        if is_multi_read(filename):
+            return False
+    except Exception:
+        # Keep unreadable files in the batch so existing per-file error handling reports them.
+        pass
+    return True
 
 
 def create_multi_read_file(input_files, output_file, target_compression):
