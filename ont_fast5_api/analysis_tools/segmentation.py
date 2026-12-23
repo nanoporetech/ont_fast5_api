@@ -89,7 +89,7 @@ class SegmentationTools(BaseTool):
             raise Exception('Unrecognized section: {} Expected: "template", "complement" or "both"'.format(section))
         results = self.get_results()
         if results is None:
-            return None, None if section is 'both' else None
+            return (None, None) if section == 'both' else None
         if section == 'both':
             sections = ['template', 'complement']
         else:
